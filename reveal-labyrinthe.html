@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Un seul chemin mène quelque part…</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,300..600&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --gold: #c9a66b;
+    --gold-light: #e3cd9d;
+    --pink: #e7aab3;
+    --pink-deep: #c97b88;
+    --cream: #f7ede7;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    background: radial-gradient(ellipse at 50% 30%, #332338 0%, #241a24 100%);
+    background-attachment: fixed;
+    color: var(--cream);
+    font-family: 'Jost', sans-serif;
+    font-weight: 300;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5rem 1rem 3rem;
+    overflow-x: hidden;
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .eyebrow {
+    font-size: 0.72rem;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 0.9rem;
+  }
+
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-weight: 350;
+    font-size: clamp(1.5rem, 5.4vw, 2.2rem);
+    line-height: 1.25;
+    max-width: 22ch;
+    margin-bottom: 2.6rem;
+  }
+
+  /* ---- Labyrinthe ---- */
+  .maze-wrap {
+    position: relative;
+    width: min(360px, 82vw);
+    margin-bottom: 3.4rem;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Labels positionnés en % de la largeur du canvas
+     (offset 6px + cellule 23.2px sur 360px de large) :
+     Départ  : col 7  → 50%
+     Fille   : col 3  → 24.22%
+     Garçon  : col 11 → 75.78% */
+  .label, .exit {
+    position: absolute;
+    transform: translateX(-50%);
+    font-size: 0.7rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--gold-light);
+    white-space: nowrap;
+  }
+
+  .label-depart {
+    left: 50%;
+    top: -1.7rem;
+  }
+
+  .exit {
+    top: calc(100% + 0.55rem);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    transition: color 0.6s ease, text-shadow 0.6s ease;
+  }
+
+  .exit-fille  { left: 24.22%; }
+  .exit-garcon { left: 75.78%; }
+
+  .exit .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--gold);
+    transition: background 0.6s ease, box-shadow 0.6s ease;
+  }
+
+  body.revealed .exit-fille {
+    color: var(--pink);
+    text-shadow: 0 0 12px rgba(231, 170, 179, 0.9), 0 0 26px rgba(201, 123, 136, 0.6);
+  }
+
+  body.revealed .exit-fille .dot {
+    background: var(--pink);
+    box-shadow: 0 0 10px rgba(231, 170, 179, 0.9);
+  }
+
+  /* ---- Bouton ---- */
+  #btn {
+    font-family: 'Jost', sans-serif;
+    font-size: 0.82rem;
+    font-weight: 400;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold-light);
+    background: transparent;
+    border: 1px solid var(--gold);
+    border-radius: 999px;
+    padding: 0.85rem 2.3rem;
+    cursor: pointer;
+    transition: background 0.3s ease, color 0.3s ease, opacity 0.5s ease, transform 0.5s ease;
+  }
+
+  #btn:hover { background: rgba(201, 166, 107, 0.12); }
+
+  #btn:focus-visible {
+    outline: 2px solid var(--gold-light);
+    outline-offset: 4px;
+  }
+
+  #btn.gone {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+
+  /* ---- Message de révélation ---- */
+  #message {
+    margin-top: 0.4rem;
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.9s ease, transform 0.9s ease;
+  }
+
+  #message.shown {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .reveal-title {
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-weight: 400;
+    font-size: clamp(1.7rem, 6vw, 2.5rem);
+    color: var(--pink);
+    text-shadow: 0 0 24px rgba(201, 123, 136, 0.55);
+    margin-bottom: 0.5rem;
+  }
+
+  .reveal-sub {
+    font-size: 0.9rem;
+    letter-spacing: 0.12em;
+    color: var(--cream);
+    opacity: 0.85;
+  }
+
+  /* ---- Pétales ---- */
+  .petal {
+    position: fixed;
+    top: -5vh;
+    z-index: 10;
+    pointer-events: none;
+    animation: petal-fall linear forwards;
+  }
+
+  .petal i {
+    display: block;
+    background: radial-gradient(circle at 30% 30%, var(--pink), var(--pink-deep));
+    border-radius: 72% 4% 72% 4%;
+    opacity: 0.85;
+    animation: petal-sway ease-in-out infinite alternate;
+  }
+
+  @keyframes petal-fall {
+    to { transform: translateY(112vh); }
+  }
+
+  @keyframes petal-sway {
+    from { transform: translateX(-14px) rotate(-38deg); }
+    to   { transform: translateX(14px)  rotate(42deg); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Un chemin, deux issues</p>
+  <h1 id="title">Un seul chemin mène quelque part…</h1>
+
+  <div class="maze-wrap">
+    <span class="label label-depart">Départ</span>
+    <canvas id="maze" aria-label="Labyrinthe : une entrée en haut, deux sorties en bas nommées Fille et Garçon"></canvas>
+    <span class="exit exit-fille"><span class="dot"></span>Fille</span>
+    <span class="exit exit-garcon"><span class="dot"></span>Garçon</span>
+  </div>
+
+  <button id="btn" type="button">Découvrir le secret</button>
+
+  <div id="message" aria-live="polite">
+    <p class="reveal-title">C'est une fille&nbsp;!</p>
+    <p class="reveal-sub" id="sub">Notre petite merveille arrive bientôt</p>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============ Personnalisation ============ */
+  var BABY_NAME = '';   // ex. 'Louise' → titre « Un seul chemin mène à Louise… »
+  var CUSTOM_SUB = '';  // remplace le sous-titre de la révélation si non vide
+
+  if (BABY_NAME) {
+    document.getElementById('title').textContent = 'Un seul chemin mène à ' + BABY_NAME + '…';
+  }
+  if (CUSTOM_SUB) {
+    document.getElementById('sub').textContent = CUSTOM_SUB;
+  }
+
+  /* ============ Constantes ============ */
+  var N = 15;                 // grille 15 × 15
+  var SIZE = 360;             // taille logique du canvas
+  var PAD = 6;                // marge intérieure (les murs ne sont pas rognés)
+  var CELL = (SIZE - 2 * PAD) / N; // 23.2
+  var ENTRY_COL = 7;          // ouverture en haut
+  var GIRL_COL = 3;           // sortie « Fille »
+  var BOY_COL = 11;           // sortie « Garçon »
+  var STEP_MS = 55;           // vitesse du trait principal
+  var GHOST_MS = 95;          // le fantôme hésite, un peu plus lent
+
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ============ Génération du labyrinthe ============ */
+  // Chaque cellule : murs [haut, droite, bas, gauche]
+  var cells;
+
+  function id(r, c) { return r * N + c; }
+
+  // Recursive backtracker (labyrinthe parfait), départ du carve en (0, 7)
+  function carve() {
+    cells = [];
+    for (var i = 0; i < N * N; i++) cells.push([true, true, true, true]);
+    var DR = [-1, 0, 1, 0], DC = [0, 1, 0, -1];
+    var visited = new Array(N * N).fill(false);
+    var stack = [[0, ENTRY_COL]];
+    visited[id(0, ENTRY_COL)] = true;
+    while (stack.length) {
+      var cur = stack[stack.length - 1];
+      var r = cur[0], c = cur[1];
+      var options = [];
+      for (var d = 0; d < 4; d++) {
+        var nr = r + DR[d], nc = c + DC[d];
+        if (nr >= 0 && nr < N && nc >= 0 && nc < N && !visited[id(nr, nc)]) {
+          options.push(d);
+        }
+      }
+      if (!options.length) { stack.pop(); continue; }
+      var dir = options[Math.floor(Math.random() * options.length)];
+      var r2 = r + DR[dir], c2 = c + DC[dir];
+      cells[id(r, c)][dir] = false;
+      cells[id(r2, c2)][(dir + 2) % 4] = false;
+      visited[id(r2, c2)] = true;
+      stack.push([r2, c2]);
+    }
+    // Ouvertures dans le mur extérieur
+    cells[id(0, ENTRY_COL)][0] = false;      // entrée en haut
+    cells[id(N - 1, GIRL_COL)][2] = false;   // sortie Fille
+    cells[id(N - 1, BOY_COL)][2] = false;    // sortie Garçon
+  }
+
+  /* ============ BFS (borné à la grille) ============ */
+  function bfsPath(target) {
+    var DR = [-1, 0, 1, 0], DC = [0, 1, 0, -1];
+    var prev = new Array(N * N).fill(-1);
+    var seen = new Array(N * N).fill(false);
+    var queue = [id(0, ENTRY_COL)];
+    seen[id(0, ENTRY_COL)] = true;
+    while (queue.length) {
+      var cur = queue.shift();
+      if (cur === target) break;
+      var r = Math.floor(cur / N), c = cur % N;
+      for (var d = 0; d < 4; d++) {
+        if (cells[cur][d]) continue;
+        var nr = r + DR[d], nc = c + DC[d];
+        // Les ouvertures extérieures ne doivent pas faire sortir le BFS
+        if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+        var nid = id(nr, nc);
+        if (seen[nid]) continue;
+        seen[nid] = true;
+        prev[nid] = cur;
+        queue.push(nid);
+      }
+    }
+    if (!seen[target]) return null;
+    var path = [];
+    for (var v = target; v !== -1; v = prev[v]) path.unshift(v);
+    return path;
+  }
+
+  /* ============ Une seule vraie solution ============ */
+  // On régénère tant que le chemin Garçon ne bifurque pas franchement du chemin
+  // Fille avec au moins 2 cases de marge : si la sortie Garçon est sur le chemin
+  // Fille (chemin préfixe), aucun mur ne peut isoler Garçon sans couper Fille.
+  var pathGirl, pathBoy, divIdx, attempts = 0;
+  do {
+    carve();
+    pathGirl = bfsPath(id(N - 1, GIRL_COL));
+    pathBoy = bfsPath(id(N - 1, BOY_COL));
+    divIdx = 0; // index de divergence entre les deux chemins
+    while (divIdx < pathGirl.length && divIdx < pathBoy.length &&
+           pathGirl[divIdx] === pathBoy[divIdx]) divIdx++;
+    attempts++;
+  } while (attempts < 100 && pathBoy.length < divIdx + 3);
+
+  // Mur ajouté sur le chemin Garçon 2 cases après la bifurcation : l'arête murée
+  // est propre au chemin Garçon, le chemin Fille reste intact.
+  var wi = Math.min(divIdx + 1, pathBoy.length - 2);
+  (function wallUp(a, b) {
+    var ra = Math.floor(a / N), ca = a % N;
+    var rb = Math.floor(b / N), cb = b % N;
+    var dir = rb < ra ? 0 : cb > ca ? 1 : rb > ra ? 2 : 3;
+    cells[a][dir] = true;
+    cells[b][(dir + 2) % 4] = true;
+  })(pathBoy[wi], pathBoy[wi + 1]);
+
+  // Cases que le fantôme peut encore parcourir côté Garçon (avant le mur ajouté)
+  var ghostCells = pathBoy.slice(Math.max(divIdx - 1, 0), wi + 1);
+
+  /* ============ Canvas ============ */
+  var canvas = document.getElementById('maze');
+  var ctx = canvas.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+  canvas.width = SIZE * dpr;
+  canvas.height = SIZE * dpr;
+  ctx.scale(dpr, dpr);
+
+  function center(cellId) {
+    var r = Math.floor(cellId / N), c = cellId % N;
+    return { x: PAD + (c + 0.5) * CELL, y: PAD + (r + 0.5) * CELL };
+  }
+
+  // Tracé complet : entre par le haut, sort par l'ouverture Fille en bas
+  var points = [{ x: PAD + (ENTRY_COL + 0.5) * CELL, y: 0 }]
+    .concat(pathGirl.map(center))
+    .concat([{ x: PAD + (GIRL_COL + 0.5) * CELL, y: SIZE }]);
+  var bifPointIdx = divIdx; // index (dans points) de la case de bifurcation
+
+  var ghostPts = ghostCells.map(center);
+
+  // Chemin des murs, construit après l'ajout du mur « anti-Garçon »
+  var wallPath = new Path2D();
+  for (var r = 0; r < N; r++) {
+    for (var c = 0; c < N; c++) {
+      var x = PAD + c * CELL, y = PAD + r * CELL;
+      var w = cells[id(r, c)];
+      if (w[0]) { wallPath.moveTo(x, y); wallPath.lineTo(x + CELL, y); }
+      if (w[3]) { wallPath.moveTo(x, y); wallPath.lineTo(x, y + CELL); }
+      if (c === N - 1 && w[1]) { wallPath.moveTo(x + CELL, y); wallPath.lineTo(x + CELL, y + CELL); }
+      if (r === N - 1 && w[2]) { wallPath.moveTo(x, y + CELL); wallPath.lineTo(x + CELL, y + CELL); }
+    }
+  }
+
+  /* ============ Rendu ============ */
+  var mainCount = 0;    // nombre de points du trait principal déjà tracés
+  var ghostCount = 0;   // nombre de points du trait fantôme
+  var ghostAlpha = 1;
+  var revealed = false;
+
+  function strokePolyline(pts, count) {
+    count = Math.min(count, pts.length);
+    if (count < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var i = 1; i < count; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Murs dorés
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#c9a66b';
+    ctx.shadowColor = 'rgba(201, 166, 107, 0.35)';
+    ctx.shadowBlur = 3;
+    ctx.stroke(wallPath);
+
+    // Trait fantôme gris neutre
+    if (ghostCount > 1 && ghostAlpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = ghostAlpha * 0.75;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#a09aa4';
+      ctx.shadowColor = 'rgba(160, 154, 164, 0.4)';
+      ctx.shadowBlur = 4;
+      strokePolyline(ghostPts, ghostCount);
+      ctx.restore();
+    }
+
+    // Trait principal : doré avant la révélation, rose après
+    ctx.lineWidth = 3;
+    if (revealed) {
+      ctx.strokeStyle = '#e7aab3';
+      ctx.shadowColor = 'rgba(231, 170, 179, 0.85)';
+      ctx.shadowBlur = 10;
+    } else {
+      ctx.strokeStyle = '#e3cd9d';
+      ctx.shadowColor = 'rgba(227, 205, 157, 0.6)';
+      ctx.shadowBlur = 6;
+    }
+    strokePolyline(points, mainCount);
+    ctx.shadowBlur = 0;
+  }
+
+  render();
+
+  /* ============ Animation ============ */
+  function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+
+  function animateSteps(from, to, ms, apply) {
+    return new Promise(function (res) {
+      var k = Math.min(from, to);
+      apply(k); render();
+      if (k >= to) { res(); return; }
+      var timer = setInterval(function () {
+        k++;
+        apply(k); render();
+        if (k >= to) { clearInterval(timer); res(); }
+      }, ms);
+    });
+  }
+
+  function fadeGhost() {
+    return new Promise(function (res) {
+      var t0 = performance.now();
+      (function tick(t) {
+        ghostAlpha = Math.max(0, 1 - (t - t0) / 600);
+        render();
+        if (ghostAlpha > 0) requestAnimationFrame(tick);
+        else res();
+      })(t0);
+    });
+  }
+
+  /* ============ Pétales ============ */
+  var petalTimer = null;
+  function startPetals() {
+    petalTimer = setInterval(function () {
+      var petal = document.createElement('div');
+      petal.className = 'petal';
+      var size = 9 + Math.random() * 9;
+      petal.style.left = Math.random() * 100 + 'vw';
+      petal.style.animationDuration = 6 + Math.random() * 5 + 's';
+      var inner = document.createElement('i');
+      inner.style.width = size + 'px';
+      inner.style.height = size + 'px';
+      inner.style.animationDuration = 1.6 + Math.random() * 1.6 + 's';
+      inner.style.animationDelay = -Math.random() * 2 + 's';
+      petal.appendChild(inner);
+      petal.addEventListener('animationend', function () { petal.remove(); });
+      document.body.appendChild(petal);
+    }, 240);
+  }
+
+  /* ============ Révélation ============ */
+  function doReveal() {
+    revealed = true;
+    render();
+    document.body.classList.add('revealed');
+    document.getElementById('message').classList.add('shown');
+    if (!reduced) startPetals();
+  }
+
+  var btn = document.getElementById('btn');
+  var running = false;
+
+  btn.addEventListener('click', function () {
+    if (running) return;
+    running = true;
+    btn.classList.add('gone');
+
+    if (reduced) {
+      // Pas d'animation : tracé complet et révélation immédiate
+      mainCount = points.length;
+      doReveal();
+      return;
+    }
+
+    (async function () {
+      // 1. Le trait avance case par case jusqu'à la bifurcation
+      await animateSteps(2, bifPointIdx + 1, STEP_MS, function (k) { mainCount = k; });
+      await sleep(240);
+      // 2. Hésitation : le fantôme gris s'avance vers Garçon…
+      await animateSteps(1, ghostPts.length, GHOST_MS, function (k) { ghostCount = k; });
+      await sleep(430);
+      // …puis s'estompe
+      await fadeGhost();
+      // 3. Le trait principal repart jusqu'à la sortie Fille
+      await animateSteps(bifPointIdx + 1, points.length, STEP_MS, function (k) { mainCount = k; });
+      await sleep(180);
+      // 4. Révélation
+      doReveal();
+    })();
+  });
+})();
+</script>
+</body>
+</html>
