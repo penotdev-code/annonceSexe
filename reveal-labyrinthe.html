@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Un seul chemin mène quelque part…</title>
+<title>L'annonce de Camille &amp; Paul Penot</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,300..600&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
@@ -69,7 +69,21 @@
     display: block;
     width: 100%;
     height: auto;
+    touch-action: none; /* tracé au doigt sans faire défiler la page */
   }
+
+  .hint {
+    font-size: 0.78rem;
+    letter-spacing: 0.06em;
+    color: var(--cream);
+    opacity: 0.65;
+    max-width: 34ch;
+    line-height: 1.5;
+    margin-bottom: 1.5rem;
+    transition: opacity 0.5s ease;
+  }
+
+  body.revealed .hint { opacity: 0; }
 
   /* Labels positionnés en % de la largeur du canvas
      (offset 6px + cellule 23.2px sur 360px de large) :
@@ -216,7 +230,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Un chemin, deux issues</p>
+  <p class="eyebrow">L'annonce de Camille &amp; Paul Penot</p>
   <h1 id="title">Un seul chemin mène quelque part…</h1>
 
   <div class="maze-wrap">
@@ -226,11 +240,13 @@
     <span class="exit exit-garcon"><span class="dot"></span>Garçon</span>
   </div>
 
+  <p class="hint">Tracez le chemin du bout du doigt ou à&nbsp;la&nbsp;souris, guidez-le avec les flèches du clavier… ou laissez le secret se révéler tout seul.</p>
+
   <button id="btn" type="button">Découvrir le secret</button>
 
   <div id="message" aria-live="polite">
     <p class="reveal-title">C'est une fille&nbsp;!</p>
-    <p class="reveal-sub" id="sub">Notre petite merveille arrive bientôt</p>
+    <p class="reveal-sub" id="sub">Notre petite merveille arrivera fin novembre</p>
   </div>
 </main>
 
@@ -397,6 +413,14 @@
   var ghostCount = 0;   // nombre de points du trait fantôme
   var ghostAlpha = 1;
   var revealed = false;
+  var finished = false; // plus aucune interaction après la révélation
+
+  // Tracé manuel : au doigt/souris ou aux flèches du clavier
+  var DR = [-1, 0, 1, 0], DC = [0, 1, 0, -1];
+  var startId = id(0, ENTRY_COL);
+  var girlExitId = id(N - 1, GIRL_COL);
+  var playerCells = [startId];
+  var playerPts = [points[0], center(startId)]; // petit repère à l'entrée
 
   function strokePolyline(pts, count) {
     count = Math.min(count, pts.length);
@@ -443,6 +467,7 @@
       ctx.shadowBlur = 6;
     }
     strokePolyline(points, mainCount);
+    strokePolyline(playerPts, playerPts.length);
     ctx.shadowBlur = 0;
   }
 
@@ -499,6 +524,7 @@
   /* ============ Révélation ============ */
   function doReveal() {
     revealed = true;
+    finished = true;
     render();
     document.body.classList.add('revealed');
     document.getElementById('message').classList.add('shown');
@@ -508,8 +534,99 @@
   var btn = document.getElementById('btn');
   var running = false;
 
+  /* ============ Résolution manuelle ============ */
+  function currentCell() { return playerCells[playerCells.length - 1]; }
+
+  function manualWin() {
+    playerPts.push({ x: PAD + (GIRL_COL + 0.5) * CELL, y: SIZE });
+    btn.classList.add('gone');
+    doReveal();
+  }
+
+  function tryMove(d) {
+    if (finished || running) return;
+    var cur = currentCell();
+    if (cells[cur][d]) return;
+    var r = Math.floor(cur / N) + DR[d], c = cur % N + DC[d];
+    if (r < 0 || r >= N || c < 0 || c >= N) return;
+    var nid = id(r, c);
+    if (playerCells.length > 1 && playerCells[playerCells.length - 2] === nid) {
+      // revenir sur ses pas efface le trait
+      playerCells.pop();
+      playerPts.pop();
+    } else {
+      playerCells.push(nid);
+      playerPts.push(center(nid));
+    }
+    render();
+    if (nid === girlExitId) manualWin();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var map = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
+    if (!(e.key in map)) return;
+    e.preventDefault();
+    tryMove(map[e.key]);
+  });
+
+  var tracing = false;
+
+  function handlePoint(e) {
+    if (finished || running) return;
+    var rect = canvas.getBoundingClientRect();
+    var x = (e.clientX - rect.left) * SIZE / rect.width;
+    var y = (e.clientY - rect.top) * SIZE / rect.height;
+    var c = Math.floor((x - PAD) / CELL), r = Math.floor((y - PAD) / CELL);
+    if (r < 0 || r >= N || c < 0 || c >= N) return;
+    var target = id(r, c);
+
+    // repasser sur une case déjà visitée tronque le trait jusqu'à elle
+    var idx = playerCells.indexOf(target);
+    if (idx >= 0) {
+      playerCells.length = idx + 1;
+      playerPts.length = idx + 2;
+      render();
+      return;
+    }
+
+    // avance pas à pas vers la case pointée, uniquement par les passages ouverts
+    var guard = 0;
+    while (currentCell() !== target && guard++ < 4) {
+      var cur = currentCell();
+      var cr = Math.floor(cur / N), cc = cur % N;
+      if (Math.abs(cr - r) + Math.abs(cc - c) > 3) return; // trop loin du trait
+      var dirs = [];
+      if (r < cr) dirs.push(0);
+      if (c > cc) dirs.push(1);
+      if (r > cr) dirs.push(2);
+      if (c < cc) dirs.push(3);
+      var moved = false;
+      for (var i = 0; i < dirs.length; i++) {
+        if (!cells[cur][dirs[i]]) {
+          var nid = id(cr + DR[dirs[i]], cc + DC[dirs[i]]);
+          playerCells.push(nid);
+          playerPts.push(center(nid));
+          moved = true;
+          if (nid === girlExitId) { render(); manualWin(); return; }
+          break;
+        }
+      }
+      if (!moved) break;
+    }
+    render();
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    tracing = true;
+    if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+    handlePoint(e);
+  });
+  canvas.addEventListener('pointermove', function (e) { if (tracing) handlePoint(e); });
+  canvas.addEventListener('pointerup', function () { tracing = false; });
+  canvas.addEventListener('pointercancel', function () { tracing = false; });
+
   btn.addEventListener('click', function () {
-    if (running) return;
+    if (running || finished) return;
     running = true;
     btn.classList.add('gone');
 
